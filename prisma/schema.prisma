@@ -1,0 +1,358 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model hotels {
+  id                 String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name               String               @db.VarChar(150)
+  location           String               @db.VarChar(200)
+  currency           String               @default("FCFA") @db.VarChar(10)
+  stars              Int                  @default(3) @db.SmallInt
+  created_at         DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime             @default(now()) @db.Timestamptz(6)
+  audit_logs         audit_logs[]
+  customers          customers[]
+  housekeeping_tasks housekeeping_tasks[]
+  ia_alerts          ia_alerts[]
+  maintenance        maintenance[]
+  notifications      notifications[]
+  reservations       reservations[]
+  room_types         room_types[]
+  rooms              rooms[]
+  users              users[]
+}
+
+model audit_logs {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  hotel_id   String   @db.Uuid
+  user_id    String?  @db.Uuid
+  user_name  String?  @db.VarChar(150)
+  action     String   @db.VarChar(100)
+  details    String?
+  entity     String?  @db.VarChar(80)
+  entity_id  String?  @db.Uuid
+  ip_address String?  @db.Inet
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  hotels     hotels   @relation(fields: [hotel_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users      users?   @relation(fields: [user_id], references: [id], onUpdate: NoAction)
+
+  @@index([created_at], map: "idx_audit_created_at")
+  @@index([hotel_id], map: "idx_audit_hotel")
+  @@index([user_id], map: "idx_audit_user")
+}
+
+model customers {
+  id           String           @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  hotel_id     String           @db.Uuid
+  name         String           @db.VarChar(150)
+  email        String?          @db.VarChar(150)
+  phone        String?          @db.VarChar(30)
+  country      String?          @db.VarChar(80)
+  id_type      String?          @db.VarChar(40)
+  id_number    String?          @db.VarChar(60)
+  id_scan_url  String?
+  notes        String?
+  segment      customer_segment @default(Nouveau)
+  visits_count Int              @default(0)
+  total_spent  Decimal          @default(0) @db.Decimal(14, 2)
+  created_at   DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime         @default(now()) @db.Timestamptz(6)
+  hotels       hotels           @relation(fields: [hotel_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  reservations reservations[]
+
+  @@index([email], map: "idx_customers_email")
+  @@index([hotel_id], map: "idx_customers_hotel")
+  @@index([segment], map: "idx_customers_segment")
+}
+
+model housekeeping_tasks {
+  id           String              @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  hotel_id     String              @db.Uuid
+  room_id      String              @db.Uuid
+  assigned_to  String              @db.VarChar(100)
+  status       housekeeping_status @default(Pending)
+  notes        String?
+  scheduled_at DateTime?           @db.Timestamptz(6)
+  done_at      DateTime?           @db.Timestamptz(6)
+  created_at   DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime            @default(now()) @db.Timestamptz(6)
+  hotels       hotels              @relation(fields: [hotel_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rooms        rooms               @relation(fields: [room_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([hotel_id], map: "idx_housekeeping_hotel")
+  @@index([room_id], map: "idx_housekeeping_room")
+  @@index([status], map: "idx_housekeeping_status")
+}
+
+model ia_alerts {
+  id          String     @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  hotel_id    String     @db.Uuid
+  type        alert_type @default(info)
+  title       String     @db.VarChar(200)
+  description String
+  is_resolved Boolean    @default(false)
+  created_at  DateTime   @default(now()) @db.Timestamptz(6)
+  hotels      hotels     @relation(fields: [hotel_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([hotel_id], map: "idx_ia_alerts_hotel")
+  @@index([is_resolved], map: "idx_ia_alerts_resolved")
+}
+
+model invoice_items {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  invoice_id  String   @db.Uuid
+  description String
+  amount      Decimal  @db.Decimal(12, 2)
+  qty         Int      @default(1) @db.SmallInt
+  invoices    invoices @relation(fields: [invoice_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([invoice_id], map: "idx_invoice_items_invoice")
+}
+
+model invoices {
+  id             String          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  reservation_id String          @db.Uuid
+  guest_name     String          @db.VarChar(150)
+  room_number    String          @db.VarChar(10)
+  subtotal       Decimal         @db.Decimal(14, 2)
+  tax            Decimal         @default(0) @db.Decimal(14, 2)
+  total          Decimal         @db.Decimal(14, 2)
+  paid_amount    Decimal         @default(0) @db.Decimal(14, 2)
+  status         invoice_status  @default(Unpaid)
+  payment_method String?         @db.VarChar(50)
+  pdf_url        String?
+  issued_at      DateTime        @default(now()) @db.Timestamptz(6)
+  created_at     DateTime        @default(now()) @db.Timestamptz(6)
+  invoice_items  invoice_items[]
+  reservations   reservations    @relation(fields: [reservation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payments       payments[]
+
+  @@index([reservation_id], map: "idx_invoices_reservation")
+  @@index([status], map: "idx_invoices_status")
+}
+
+model maintenance {
+  id          String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  hotel_id    String               @db.Uuid
+  room_id     String               @db.Uuid
+  reported_by String?              @db.Uuid
+  description String
+  priority    maintenance_priority @default(Medium)
+  status      maintenance_status   @default(Open)
+  created_at  DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime             @default(now()) @db.Timestamptz(6)
+  hotels      hotels               @relation(fields: [hotel_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users       users?               @relation(fields: [reported_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rooms       rooms                @relation(fields: [room_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([hotel_id], map: "idx_maintenance_hotel")
+  @@index([room_id], map: "idx_maintenance_room")
+  @@index([status], map: "idx_maintenance_status")
+}
+
+model notifications {
+  id         String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  hotel_id   String    @db.Uuid
+  type       String    @db.VarChar(60)
+  channel    String    @db.VarChar(30)
+  content    String
+  is_read    Boolean   @default(false)
+  sent_at    DateTime? @db.Timestamptz(6)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  hotels     hotels    @relation(fields: [hotel_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([hotel_id], map: "idx_notifications_hotel")
+  @@index([is_read], map: "idx_notifications_is_read")
+  @@index([type], map: "idx_notifications_type")
+}
+
+model payments {
+  id         String              @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  invoice_id String              @db.Uuid
+  method     payment_method_type
+  amount     Decimal             @db.Decimal(14, 2)
+  reference  String?             @db.VarChar(100)
+  status     payment_status      @default(Unpaid)
+  paid_at    DateTime?           @db.Timestamptz(6)
+  created_at DateTime            @default(now()) @db.Timestamptz(6)
+  invoices   invoices            @relation(fields: [invoice_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([invoice_id], map: "idx_payments_invoice")
+  @@index([status], map: "idx_payments_status")
+}
+
+model permissions {
+  id       String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  role_id  String @db.Uuid
+  resource String @db.VarChar(80)
+  action   String @db.VarChar(30)
+  roles    roles  @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([role_id], map: "idx_permissions_role")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model reservations {
+  id             String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  hotel_id       String             @db.Uuid
+  guest_id       String             @db.Uuid
+  room_id        String             @db.Uuid
+  guest_name     String             @db.VarChar(150)
+  check_in_date  DateTime           @db.Date
+  check_out_date DateTime           @db.Date
+  status         reservation_status @default(Confirmed)
+  total_amount   Decimal            @default(0) @db.Decimal(14, 2)
+  paid_amount    Decimal            @default(0) @db.Decimal(14, 2)
+  payment_status payment_status     @default(Unpaid)
+  channel        String?            @default("Direct") @db.VarChar(50)
+  signature_url  String?
+  created_at     DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime           @default(now()) @db.Timestamptz(6)
+  invoices       invoices[]
+  customers      customers          @relation(fields: [guest_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  hotels         hotels             @relation(fields: [hotel_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rooms          rooms              @relation(fields: [room_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([check_in_date], map: "idx_reservations_checkin")
+  @@index([guest_id], map: "idx_reservations_guest")
+  @@index([hotel_id], map: "idx_reservations_hotel")
+  @@index([room_id], map: "idx_reservations_room")
+  @@index([status], map: "idx_reservations_status")
+}
+
+model roles {
+  id          String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name        String        @unique @db.VarChar(50)
+  permissions permissions[]
+  users       users[]
+}
+
+model room_types {
+  id         String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  hotel_id   String  @db.Uuid
+  name       String  @db.VarChar(80)
+  capacity   Int     @default(2) @db.SmallInt
+  base_price Decimal @db.Decimal(12, 2)
+  hotels     hotels  @relation(fields: [hotel_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  rooms      rooms[]
+
+  @@index([hotel_id], map: "idx_room_types_hotel")
+}
+
+model rooms {
+  id                 String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  hotel_id           String               @db.Uuid
+  type_id            String               @db.Uuid
+  number             String               @db.VarChar(10)
+  floor              Int                  @default(1) @db.SmallInt
+  status             room_status          @default(Clean)
+  base_price         Decimal              @db.Decimal(12, 2)
+  current_price      Decimal              @db.Decimal(12, 2)
+  housekeeper        String?              @db.VarChar(100)
+  qr_code            String?
+  created_at         DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime             @default(now()) @db.Timestamptz(6)
+  housekeeping_tasks housekeeping_tasks[]
+  maintenance        maintenance[]
+  reservations       reservations[]
+  hotels             hotels               @relation(fields: [hotel_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  room_types         room_types           @relation(fields: [type_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([hotel_id, number])
+  @@index([hotel_id], map: "idx_rooms_hotel")
+  @@index([status], map: "idx_rooms_status")
+  @@index([type_id], map: "idx_rooms_type")
+}
+
+model users {
+  id            String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  hotel_id      String        @db.Uuid
+  role_id       String        @db.Uuid
+  name          String        @db.VarChar(150)
+  email         String        @unique @db.VarChar(150)
+  password_hash String
+  is_active     Boolean       @default(true)
+  created_at    DateTime      @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime      @default(now()) @db.Timestamptz(6)
+  audit_logs    audit_logs[]
+  maintenance   maintenance[]
+  hotels        hotels        @relation(fields: [hotel_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  roles         roles         @relation(fields: [role_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([email], map: "idx_users_email")
+  @@index([hotel_id], map: "idx_users_hotel")
+  @@index([role_id], map: "idx_users_role")
+}
+
+enum alert_type {
+  warning
+  opportunity
+  info
+}
+
+enum customer_segment {
+  Nouveau
+  R_gulier @map("Régulier")
+  VIP
+  risque   @map("À risque")
+}
+
+enum housekeeping_status {
+  Pending
+  In_Progress @map("In Progress")
+  Cleaned
+}
+
+enum invoice_status {
+  Unpaid
+  Paid
+}
+
+enum maintenance_priority {
+  Low
+  Medium
+  High
+  Urgent
+}
+
+enum maintenance_status {
+  Open
+  In_Progress @map("In Progress")
+  Resolved
+}
+
+enum payment_method_type {
+  Cash
+  Orange_Money   @map("Orange Money")
+  MTN_MoMo       @map("MTN MoMo")
+  Moov_Money     @map("Moov Money")
+  Stripe
+  Virement
+  Carte_bancaire @map("Carte bancaire")
+}
+
+enum payment_status {
+  Unpaid
+  Partial
+  Paid
+}
+
+enum reservation_status {
+  Confirmed
+  CheckedIn
+  CheckedOut
+  Cancelled
+}
+
+enum room_status {
+  Clean
+  Dirty
+  Occupied
+  Maintenance
+}
